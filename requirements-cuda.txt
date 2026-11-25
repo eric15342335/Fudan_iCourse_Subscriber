@@ -6,3 +6,6 @@ nvidia-cublas-cu12
 nvidia-cuda-runtime-cu12
 nvidia-cufft-cu12
 nvidia-curand-cu12
+# Slide OCR on the GPU for ASR_PROVIDER=cuda lanes. Newer PyPI builds need CUDA 13.
+# It shares the `onnxruntime` module with the CPU package: `uv pip uninstall onnxruntime` first.
+onnxruntime-gpu==1.23.2

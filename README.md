@@ -244,6 +244,8 @@ Schema 迁移：新增列时，旧的 shard 与新的 schema 之间存在列数�
 - **GPU (CUDA) 转写**：另建一个环境 `uv pip install -r requirements-cuda.txt`，设置 `ASR_PROVIDER=cuda`，
   并改用**全精度**模型（int8 在 CUDA 上不加速）。RTX 5060 实测约 9× 实时（int8 CPU 约 3×），
   可用 `scripts/bench_asr.py data/audio/<sub_id>.raw --provider cuda` 自行测速。
+  该环境里先 `uv pip uninstall onnxruntime` 再装，CUDA 车道的 PPT OCR 也走 GPU（`onnxruntime-gpu`）。
+  多车道并行：`bash scripts/run_lanes.sh --no-summary`（`CUDA_LANES`/`CPU_LANES` 可在 `.env` 覆盖）。
 - **总结推理强度**：`SUMMARY_EFFORT`（默认 `high`，可选 low/medium/high/xhigh/max）。
 - **用 Claude 订阅做总结**：`pip install -r requirements-claude.txt`，先 `claude login`，
   再设置 `USE_CLAUDE_SUBSCRIPTION=1`（仅限个人使用；会忽略 `ANTHROPIC_API_KEY`）。

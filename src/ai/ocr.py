@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from PIL import Image
 from rapidocr_onnxruntime import RapidOCR
 
+from src.runtime import fork_config
+
 _lock = threading.Lock()
 _engine: RapidOCR | None = None
 
@@ -22,7 +24,12 @@ def _get_engine() -> RapidOCR:
     if _engine is None:
         with _lock:
             if _engine is None:
-                _engine = RapidOCR()
+                # OCR follows the ASR lane's device; falls back to CPU if
+                # onnxruntime has no CUDA provider.
+                cuda = fork_config.ASR_PROVIDER == "cuda"
+                _engine = RapidOCR(
+                    det_use_cuda=cuda, cls_use_cuda=cuda, rec_use_cuda=cuda
+                )
     return _engine
 
 

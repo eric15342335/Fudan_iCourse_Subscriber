@@ -44,15 +44,16 @@ With no course arguments, `run_lectures` uses every course in `COURSE_IDS`. List
 python -u -m scripts.run_lectures --list
 ```
 
-Default run: concurrency 2, one CUDA lane and one CPU lane, both with the ASR settings from `.env`. `--shard I/N` gives each lane its own half of the lectures (split by sub_id), and each lane runs its half one lecture after another:
+Default run: `scripts/run_lanes.sh` starts `CUDA_LANES` GPU lanes plus `CPU_LANES` CPU lanes (default 3 + 3, tuned for this machine; override in `.env`). Each lane gets its own `--shard I/N` of the lectures (split by sub_id) and runs them one after another. Extra args go to every lane. Logs: `temp/run/lane-<i>-<provider>.log`.
 
 ```bash
-ASR_PROVIDER=cuda python -u -m scripts.run_lectures --shard 0/2 > temp/run/lane-cuda.log 2>&1 &
-python -u -m scripts.run_lectures --shard 1/2 > temp/run/lane-cpu.log 2>&1 &
+bash scripts/run_lanes.sh               # ASR + OCR + summary
+bash scripts/run_lanes.sh --no-summary  # ASR + OCR only
 ```
 
-- Add `--no-summary` to both for ASR and OCR only. Pass course IDs or `COURSE_ID:YYYY-MM-DD` only when the user names specific lectures.
-- On CUDA the loader picks the full-precision `model.onnx` when the model folder also has `model.int8.onnx`; on CPU it picks int8. Check the CUDA lane's load line names `model.onnx` and that `nvidia-smi` shows GPU use. The `[CPU]` tag in progress lines is the CPU monitor, not the provider.
+- Pass course IDs or `COURSE_ID:YYYY-MM-DD` only when the user names specific lectures. Lectures whose transcript and OCR are already stored are reused, so stopping and restarting a run loses only the lectures in progress.
+- On CUDA lanes the loader picks the full-precision `model.onnx` when the model folder also has `model.int8.onnx`, and slide OCR also runs on the GPU (needs `onnxruntime-gpu` from `requirements-cuda.txt` in place of `onnxruntime`). CPU lanes use int8 and CPU OCR. Check that `nvidia-smi` shows GPU use and no `CUDAExecutionProvider is not avaiable` warning in a CUDA lane log. The `[CPU]` tag in progress lines is the CPU monitor, not the provider.
+- At 3 + 3 the CPU sits near 100% and the GPU around 30% with 6.5 of 8 GB VRAM; VRAM, not GPU compute, caps the CUDA lanes.
 - Speeds measured 2026-11-26 with SenseVoice, 900 s of speech, 8 threads, while two other ASR jobs loaded the CPU: CUDA fp32 50x realtime, CUDA int8 21x, CPU int8 25x, CPU fp32 15x. For an ETA, use the run's own progress lines.
 - FireRedASR2 AED (`ASR_BACKEND=firered-aed` with `ASR_MODEL_DIR` set to the FireRed folder in `models/`) gives cleaner Mandarin but is several times slower. Use it only when the user asks.
 
