@@ -53,7 +53,8 @@ def test_segments_move_out_of_the_old_column(tmp_path):
     db = _db(tmp_path)
     db.conn.execute("ALTER TABLE lectures ADD COLUMN transcript_segments TEXT")
     db.conn.execute(
-        "UPDATE lectures SET transcript_segments = '[1]' WHERE sub_id = 's1'")
+        "UPDATE lectures SET transcript_segments = '[1]' WHERE sub_id = 's1'"
+    )
     db.conn.commit()
     path = db.db_path
     db.conn.close()
@@ -113,9 +114,18 @@ def _params(func):
 def test_upstream_hooks_still_exist():
     """A merge can rename methods the fork overrides without any git conflict."""
     assert _params(LectureRunner._summarize) == [
-        "self", "sub_id", "course_title", "transcript", "transcript_segments"]
+        "self",
+        "sub_id",
+        "course_title",
+        "transcript",
+        "transcript_segments",
+    ]
     assert _params(LectureRunner._get_transcript) == [
-        "self", "existing", "course_id", "sub_id"]
+        "self",
+        "existing",
+        "course_id",
+        "sub_id",
+    ]
     assert _params(Database.update_transcript) == ["self", "sub_id", "transcript"]
     assert _params(Database.get_done_ppt_pages) == ["self", "sub_id"]
     assert _params(Transcriber._init) == ["self"]

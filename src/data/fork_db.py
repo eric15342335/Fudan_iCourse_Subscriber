@@ -56,7 +56,8 @@ class ForkDatabase(Database):
         super().update_transcript(sub_id, transcript)
         with self._lock, self.conn:
             self.conn.execute(
-                "DELETE FROM transcript_segments WHERE sub_id = ?", (sub_id,))
+                "DELETE FROM transcript_segments WHERE sub_id = ?", (sub_id,)
+            )
 
     def get_done_ppt_pages(self, sub_id: str) -> list[dict]:
         """OCR pages for the prompt; none for courses whose slides are unreadable."""

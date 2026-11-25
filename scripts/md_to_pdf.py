@@ -75,8 +75,9 @@ CODE = re.compile(r"(```.*?```|`[^`\n]*`)", re.DOTALL)
 def fix_bold(text: str) -> str:
     """Turn ``**x**`` into ``<strong>``; CommonMark drops it after ``）`` before a CJK char."""
     parts = CODE.split(text)  # odd items are code spans, left alone
-    return "".join(p if i % 2 else BOLD.sub(r"<strong>\1</strong>", p)
-                   for i, p in enumerate(parts))
+    return "".join(
+        p if i % 2 else BOLD.sub(r"<strong>\1</strong>", p) for i, p in enumerate(parts)
+    )
 
 
 MATH = re.compile(r"\$\$.+?\$\$|\$(?=\S)[^$\n]*?(?<=\S)\$", re.DOTALL)
@@ -91,27 +92,46 @@ def protect_math(text: str) -> tuple[str, list[str]]:
         return f"MATHTOKEN{len(found) - 1}END"
 
     parts = CODE.split(text)
-    return "".join(p if i % 2 else MATH.sub(stash, p) for i, p in enumerate(parts)), found
+    return "".join(
+        p if i % 2 else MATH.sub(stash, p) for i, p in enumerate(parts)
+    ), found
 
 
 def convert(md_path: Path, pdf_path: Path, browser: str) -> None:
     """Render one Markdown file to a PDF."""
     text, formulas = protect_math(md_path.read_text(encoding="utf-8"))
-    body = MarkdownIt("commonmark").enable(["table", "strikethrough"]).render(
-        fix_bold(text)).replace("<pre>", '<pre class="prism">')
+    body = (
+        MarkdownIt("commonmark")
+        .enable(["table", "strikethrough"])
+        .render(fix_bold(text))
+        .replace("<pre>", '<pre class="prism">')
+    )
     for i, f in enumerate(formulas):
         body = body.replace(f"MATHTOKEN{i}END", html.escape(f, quote=False))
     with tempfile.TemporaryDirectory() as tmp:
         page = Path(tmp) / "page.html"
-        page.write_text(PAGE.format(title=md_path.stem, body=body, katex=KATEX,
-                                       prism=PRISM, style=STYLE), encoding="utf-8")
+        page.write_text(
+            PAGE.format(
+                title=md_path.stem, body=body, katex=KATEX, prism=PRISM, style=STYLE
+            ),
+            encoding="utf-8",
+        )
         pdf_path.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(
-            [browser, "--headless", "--disable-gpu", "--no-pdf-header-footer",
-             "--virtual-time-budget=10000",
-             f"--user-data-dir={tmp}", f"--print-to-pdf={pdf_path.resolve()}",
-             page.as_uri()],
-            check=True, capture_output=True, timeout=120)
+            [
+                browser,
+                "--headless",
+                "--disable-gpu",
+                "--no-pdf-header-footer",
+                "--virtual-time-budget=10000",
+                f"--user-data-dir={tmp}",
+                f"--print-to-pdf={pdf_path.resolve()}",
+                page.as_uri(),
+            ],
+            check=True,
+            capture_output=True,
+            timeout=120,
+        )
 
 
 def main() -> None:
@@ -122,11 +142,17 @@ def main() -> None:
     args = ap.parse_args()
 
     browser = find_browser()
-    sources = [f for p in map(Path, args.paths)
-               for f in (sorted(p.glob("*.md")) if p.is_dir() else [p])]
+    sources = [
+        f
+        for p in map(Path, args.paths)
+        for f in (sorted(p.glob("*.md")) if p.is_dir() else [p])
+    ]
     for src in sources:
-        out = Path(args.out_dir) / (src.stem + ".pdf") if args.out_dir \
+        out = (
+            Path(args.out_dir) / (src.stem + ".pdf")
+            if args.out_dir
             else src.with_suffix(".pdf")
+        )
         convert(src, out, browser)
         print(out)
 

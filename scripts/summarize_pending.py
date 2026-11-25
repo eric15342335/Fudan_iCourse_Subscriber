@@ -30,10 +30,12 @@ def main() -> None:
     db = ForkDatabase()
     pending = db.get_pending_summaries()
     if args.limit:
-        pending = pending[:args.limit]
+        pending = pending[: args.limit]
     for lec in pending:
-        print(f"{lec['course_id']}:{lec['date']}  {lec['course_title']}  "
-              f"sub_id={lec['sub_id']}")
+        print(
+            f"{lec['course_id']}:{lec['date']}  {lec['course_title']}  "
+            f"sub_id={lec['sub_id']}"
+        )
     print(f"{len(pending)} lecture(s) waiting for a summary")
     if args.status or not pending:
         return

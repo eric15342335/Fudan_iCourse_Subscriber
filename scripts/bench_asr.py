@@ -44,12 +44,19 @@ def main() -> None:
         tr.warm_up()  # keep model load and GPU kernel setup out of the timing
         t0 = time.time()
         text, segs = tr.consume_pcm_stream(
-            read_fn, lambda: left <= 0, lambda: b"", lambda: 0,
-            timeout=7200, label="bench")
+            read_fn,
+            lambda: left <= 0,
+            lambda: b"",
+            lambda: 0,
+            timeout=7200,
+            label="bench",
+        )
         wall = time.time() - t0
-    print(f"BENCH {tr.settings} "
-          f"audio={args.seconds:.0f}s wall={wall:.1f}s RTF={wall / args.seconds:.3f} "
-          f"({args.seconds / wall:.1f}x realtime) segs={len(segs)} chars={len(text)}")
+    print(
+        f"BENCH {tr.settings} "
+        f"audio={args.seconds:.0f}s wall={wall:.1f}s RTF={wall / args.seconds:.3f} "
+        f"({args.seconds / wall:.1f}x realtime) segs={len(segs)} chars={len(text)}"
+    )
     if args.out:
         with open(args.out, "w", encoding="utf-8") as out:
             out.write(text)

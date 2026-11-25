@@ -34,8 +34,13 @@ def _add_cuda_dll_dirs() -> None:
 class ForkTranscriber(Transcriber):
     """``Transcriber`` with ``ASR_PROVIDER=cuda`` and ``ASR_BACKEND=firered-aed``."""
 
-    def __init__(self, backend: str | None = None, model_dir: str | None = None,
-                 num_threads: int | None = None, provider: str | None = None):
+    def __init__(
+        self,
+        backend: str | None = None,
+        model_dir: str | None = None,
+        num_threads: int | None = None,
+        provider: str | None = None,
+    ):
         super().__init__(backend, model_dir, num_threads)
         self._provider = (provider or fork_config.ASR_PROVIDER).lower()
         self._aed = self._backend == AED_BACKEND
@@ -83,15 +88,20 @@ class ForkTranscriber(Transcriber):
         # sherpa-onnx models; the 12 s VAD cap keeps segments well under AED's
         # 60 s hallucination limit.
         enc = self._resolve_first(
-            self._model_dir, ["encoder.int8.onnx", "encoder.onnx"])
+            self._model_dir, ["encoder.int8.onnx", "encoder.onnx"]
+        )
         dec = self._resolve_first(
-            self._model_dir, ["decoder.int8.onnx", "decoder.onnx"])
+            self._model_dir, ["decoder.int8.onnx", "decoder.onnx"]
+        )
         tokens_path = os.path.join(self._model_dir, "tokens.txt")
         if not os.path.isfile(tokens_path):
             raise FileNotFoundError(f"tokens.txt missing in {self._model_dir}")
         print(f"[Transcriber] Loading FireRedASR2 AED from {self._model_dir}...")
         return sherpa_onnx.OfflineRecognizer.from_fire_red_asr(
-            encoder=enc, decoder=dec, tokens=tokens_path,
-            num_threads=self._num_threads, debug=False,
+            encoder=enc,
+            decoder=dec,
+            tokens=tokens_path,
+            num_threads=self._num_threads,
+            debug=False,
             provider=self._provider,
         )

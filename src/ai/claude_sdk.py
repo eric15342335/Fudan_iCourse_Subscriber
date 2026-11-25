@@ -33,7 +33,10 @@ def _ask(model: str, system: str, prompt: str) -> str:
     sdk = importlib.import_module("claude_agent_sdk")  # optional dependency
 
     opts = sdk.ClaudeAgentOptions(
-        model=model, system_prompt=system, tools=[], max_turns=1,
+        model=model,
+        system_prompt=system,
+        tools=[],
+        max_turns=1,
         effort=fork_config.SUMMARY_EFFORT,  # type: ignore[arg-type]
         setting_sources=[],  # don't load CLAUDE.md / hooks from cwd
         env={"ANTHROPIC_API_KEY": ""},  # force subscription, not API billing

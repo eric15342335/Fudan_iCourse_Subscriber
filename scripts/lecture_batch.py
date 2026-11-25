@@ -46,10 +46,10 @@ def pick_lectures(client: ICourseClient, db: ForkDatabase, specs: list[str]) -> 
         cid, _, date = spec.partition(":")
         detail = client.get_course_detail(cid)
         found = [
-            lec for lec in detail["lectures"]
-            if lec.get("has_playback") and (
-                lec.get("date") == date if date else not _has_summary(db, lec)
-            )
+            lec
+            for lec in detail["lectures"]
+            if lec.get("has_playback")
+            and (lec.get("date") == date if date else not _has_summary(db, lec))
         ]
         if not found:
             print(f"[SKIP] {spec}: no matching lecture with playback")
@@ -59,7 +59,8 @@ def pick_lectures(client: ICourseClient, db: ForkDatabase, specs: list[str]) -> 
             seen.add(lec["sub_id"])
             db.upsert_course(cid, detail["title"], detail["teacher"])
             db.insert_lecture(
-                str(lec["sub_id"]), cid, lec.get("sub_title", ""), lec.get("date", ""))
+                str(lec["sub_id"]), cid, lec.get("sub_title", ""), lec.get("date", "")
+            )
             picks.append((cid, detail["title"], lec))
     return picks
 
@@ -70,8 +71,9 @@ def _has_summary(db: ForkDatabase, lec: dict) -> bool:
     return bool(row and row.get("summary"))
 
 
-def run_picks(runner: StagedLectureRunner, client: ICourseClient, picks: list,
-              out_dir: str) -> None:
+def run_picks(
+    runner: StagedLectureRunner, client: ICourseClient, picks: list, out_dir: str
+) -> None:
     """Run each pick, writing any new summary to ``out_dir``."""
     for i, (cid, title, lec) in enumerate(picks):
         nxt = None
@@ -95,8 +97,11 @@ def main(transcriber: ForkTranscriber) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("lectures", nargs="+", metavar="COURSE_ID[:YYYY-MM-DD]")
     ap.add_argument("--out-dir", default=os.path.join("temp", "summaries"))
-    ap.add_argument("--no-summary", action="store_true",
-                    help="stage 1 only: ASR + OCR, queue the summary for later")
+    ap.add_argument(
+        "--no-summary",
+        action="store_true",
+        help="stage 1 only: ASR + OCR, queue the summary for later",
+    )
     ap.add_argument("--list", action="store_true", help="print the picks and exit")
     args = ap.parse_args()
     os.makedirs(args.out_dir, exist_ok=True)
@@ -111,8 +116,14 @@ def main(transcriber: ForkTranscriber) -> None:
 
     scheduler = Scheduler(reporter=reporter)
     runner = StagedLectureRunner(
-        client, db, scheduler, transcriber, Summarizer(), reporter,
-        summarize=not args.no_summary)
+        client,
+        db,
+        scheduler,
+        transcriber,
+        Summarizer(),
+        reporter,
+        summarize=not args.no_summary,
+    )
     try:
         if picks:
             runner.prefetch_first(picks[0][0], str(picks[0][2]["sub_id"]))
