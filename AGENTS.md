@@ -54,7 +54,8 @@ bash scripts/run_lanes.sh --no-summary  # ASR + OCR only
 - Pass course IDs or `COURSE_ID:YYYY-MM-DD` only when the user names specific lectures. Lectures whose transcript and OCR are already stored are reused, so stopping and restarting a run loses only the lectures in progress.
 - On CUDA lanes the loader picks the full-precision `model.onnx` when the model folder also has `model.int8.onnx`; CPU lanes use int8. Check that `nvidia-smi` shows GPU use. The `[CPU]` tag in progress lines is the CPU monitor, not the provider.
 - Slide OCR runs on the CPU in every lane. GPU OCR was tried on 2026-11-26 and does not work: `onnxruntime-gpu` clashes with the onnxruntime that sherpa-onnx bundles in the same process (1.23 cannot start CUDA after sherpa ran; 1.24 starts but drops pages). Keep the CPU `onnxruntime` package.
-- At 3 + 3 the CPU sits near 100% and the GPU around 30% with 6.5 of 8 GB VRAM; VRAM caps the CUDA lanes at 3.
+- The lanes are pinned to `MAX_CPU_PCT` (default 80) of the logical cores, so the machine stays under 95% with other apps open. At 3 + 3 the lanes fill that share; the GPU averages 10 to 30% with 6.5 of 8 GB VRAM, and VRAM caps the CUDA lanes at 3.
+- If `.venv-cuda` ever has `onnxruntime-gpu` installed, CUDA lanes segfault after their first slide OCR. Keep the CPU `onnxruntime`.
 - Speeds measured 2026-11-26 with SenseVoice, 900 s of speech, 8 threads, while two other ASR jobs loaded the CPU: CUDA fp32 50x realtime, CUDA int8 21x, CPU int8 25x, CPU fp32 15x. For an ETA, use the run's own progress lines.
 - FireRedASR2 AED (`ASR_BACKEND=firered-aed` with `ASR_MODEL_DIR` set to the FireRed folder in `models/`) gives cleaner Mandarin but is several times slower. Use it only when the user asks.
 
