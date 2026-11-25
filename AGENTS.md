@@ -43,17 +43,24 @@ List what is new (no processing):
 python -u -m scripts.run_lectures --list 39777 40755 40309 37744 37700 38985
 ```
 
-Run every new lecture at once by default, one background process per lecture (they share the saved session). The user prefers this to running them one by one:
+Default: SenseVoice, concurrency 2, one CPU lane and one CUDA lane. Each lane runs its lectures one after another; the two lanes run at the same time and share the saved session. `.env` already sets `ASR_BACKEND=sensevoice`, the int8 model and 8 threads, so the CPU lane needs no extra env. The CUDA lane must also set `ASR_PROVIDER=cuda` and the fp32 model folder:
 
 ```bash
-python -u -m scripts.run_lectures 40755:2026-11-13 > temp/run/<name>.log 2>&1
+# CPU lane (int8 model from .env)
+for L in 40755:2026-11-13 40309:2026-11-12; do
+  python -u -m scripts.run_lectures "$L" > "temp/run/cpu-${L/:/_}.log" 2>&1
+done &
+# CUDA lane (full precision)
+for L in 37744:2026-11-11 37700:2026-11-10; do
+  ASR_PROVIDER=cuda ASR_MODEL_DIR=models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17-fp32 \
+    python -u -m scripts.run_lectures "$L" > "temp/run/cuda-${L/:/_}.log" 2>&1
+done &
 ```
 
-ASR choice (set as env vars before the command):
-
-- Fast, used when time is short: `ASR_BACKEND=sensevoice ASR_PROVIDER=cpu ASR_MODEL_DIR=models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17 ASR_NUM_THREADS=5`. A 168 min lecture took about 6 min of ASR. Run up to 4 at once.
-- Better Mandarin accuracy, slower, one process: `ASR_PROVIDER=cuda ASR_MODEL_DIR=models/sherpa-onnx-fire-red-asr2-zh_en-2026-02-26` with `ASR_BACKEND=firered-aed` from `.env`. About 8x realtime.
-- If `.env` is not loaded the backend falls back to SenseVoice and fails on a missing model file.
+- The CUDA lane needs the `-fp32` folder: it holds only `model.onnx` (hard links into the main SenseVoice folder). The main folder also has `model.int8.onnx`, which the loader picks first, and int8 is slow on CUDA.
+- Check the CUDA lane log: the load line should name the `-fp32` folder and `nvidia-smi` should show GPU use. The `[CPU]` tag in progress lines is the CPU monitor, not the provider.
+- Speeds, 900 s of speech, 8 threads (2026-11-26, two other ASR jobs loading the CPU): CUDA fp32 50x realtime, CUDA int8 21x, CPU int8 25x, CPU fp32 15x. Earlier, without load, CPU int8 ran about 30x to 58x.
+- FireRedASR2 AED (`ASR_BACKEND=firered-aed`, `models/sherpa-onnx-fire-red-asr2-zh_en-2026-02-26`, CUDA, about 8x realtime) gives cleaner Mandarin. Use it only when the user asks.
 
 Notes:
 
