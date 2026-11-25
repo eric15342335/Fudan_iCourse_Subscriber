@@ -21,13 +21,27 @@ def test_summarize_goes_through_claude(monkeypatch):
 
     monkeypatch.setattr(claude_sdk, "_ask", fake_ask)
     result = summarizer.Summarizer().summarize("t", "body")
-    assert result == ("ok", "claude/claude-opus-5-5")
+    assert result == ("ok", f"claude/{fork_config.CLAUDE_MODELS[0]}")
     assert seen["system"] == summarizer.SYSTEM_PROMPT
     assert "《t》" in seen["prompt"]
 
 
-def test_claude_effort_defaults_to_high():
-    assert fork_config.SUMMARY_EFFORT == "high"
+def test_claude_effort_defaults_to_high(monkeypatch):
+    monkeypatch.delenv("SUMMARY_EFFORT", raising=False)
+    try:
+        assert importlib.reload(fork_config).SUMMARY_EFFORT == "high"
+    finally:
+        monkeypatch.undo()
+        importlib.reload(fork_config)
+
+
+def test_skip_sub_ids_parsed(monkeypatch):
+    monkeypatch.setenv("SKIP_SUB_IDS", " 900001, ,1")
+    try:
+        assert importlib.reload(fork_config).SKIP_SUB_IDS == {"900001", "1"}
+    finally:
+        monkeypatch.undo()
+        importlib.reload(fork_config)
 
 
 def test_no_ocr_course_ids_parsed(monkeypatch):

@@ -250,8 +250,8 @@ def main():
         help="Export as Markdown attachment instead of HTML email (experimental)",
     )
     parser.add_argument(
-        "--db", default="data/icourse.db",
-        help="Database path (default: data/icourse.db)",
+        "--db", default=config.DB_PATH,
+        help="Database path (default: DB_PATH from config)",
     )
     args = parser.parse_args()
 

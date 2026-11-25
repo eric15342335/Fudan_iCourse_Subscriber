@@ -16,13 +16,16 @@ import os
 from src.ai.summarizer import Summarizer
 from src.data.fork_db import ForkDatabase
 from src.pipeline.staged_runner import StagedLectureRunner
+from src.runtime import config
 from src.runtime.reporter import Reporter
 
 
 def main() -> None:
     """Command-line entry point."""
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out-dir", default=os.path.join("temp", "summaries"))
+    ap.add_argument(
+        "--out-dir", default=config.repo_path(os.path.join("temp", "summaries"))
+    )
     ap.add_argument("--limit", type=int, default=0, help="at most N lectures")
     ap.add_argument("--status", action="store_true", help="list the queue and exit")
     args = ap.parse_args()

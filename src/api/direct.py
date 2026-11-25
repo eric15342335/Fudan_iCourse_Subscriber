@@ -17,8 +17,8 @@ import requests
 
 from src.runtime import config
 
-SESSION_FILE = os.path.join("temp", "icourse_session.json")
-QR_FILE = os.path.join("temp", "qr.jpg")
+SESSION_FILE = config.repo_path(os.path.join("temp", "icourse_session.json"))
+QR_FILE = config.repo_path(os.path.join("temp", "qr.jpg"))
 QR_WAIT_S = 120
 
 

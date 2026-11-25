@@ -30,3 +30,7 @@ USE_WEBVPN = _env("USE_WEBVPN", "1") not in ("0", "no", "false")
 NO_OCR_COURSE_IDS = {
     c.strip() for c in os.environ.get("NO_OCR_COURSE_IDS", "").split(",") if c.strip()
 }
+# Lectures never to process (e.g. an exam recording). Comma-separated sub_ids.
+SKIP_SUB_IDS = {
+    s.strip() for s in os.environ.get("SKIP_SUB_IDS", "").split(",") if s.strip()
+}

@@ -16,6 +16,7 @@ from src.api.icourse import ICourseClient
 from src.api.webvpn import WebVPNSession
 from src.data.fork_db import ForkDatabase
 from src.pipeline.staged_runner import StagedLectureRunner
+from src.runtime import config, fork_config
 from src.runtime.reporter import Reporter
 from src.runtime.scheduler import Scheduler
 
@@ -39,7 +40,33 @@ def login() -> ICourseClient:
     raise RuntimeError("unreachable")
 
 
-def pick_lectures(client: ICourseClient, db: ForkDatabase, specs: list[str]) -> list:
+def in_shard(sub_id, shard: tuple[int, int]) -> bool:
+    """Whether a lecture belongs to lane ``i`` of ``n``.
+
+    Keyed on the sub_id (not the list position) so lanes that list at different
+    moments still split the same lectures the same way.
+    """
+    i, n = shard
+    return int(sub_id) % n == i
+
+
+def parse_shard(text: str) -> tuple[int, int]:
+    """Parse ``I/N`` (lane I of N, 0-based)."""
+    i, _, n = text.partition("/")
+    shard = (int(i), int(n))
+    if not 0 <= shard[0] < shard[1]:
+        raise argparse.ArgumentTypeError(
+            f"bad shard {text!r}; expected I/N, 0 <= I < N"
+        )
+    return shard
+
+
+def pick_lectures(
+    client: ICourseClient,
+    db: ForkDatabase,
+    specs: list[str],
+    shard: tuple[int, int] = (0, 1),
+) -> list:
     """Resolve ``COURSE_ID[:DATE]`` specs to playback lectures and register them."""
     picks, seen = [], set()
     for spec in specs:
@@ -49,6 +76,8 @@ def pick_lectures(client: ICourseClient, db: ForkDatabase, specs: list[str]) -> 
             lec
             for lec in detail["lectures"]
             if lec.get("has_playback")
+            and str(lec["sub_id"]) not in fork_config.SKIP_SUB_IDS
+            and in_shard(lec["sub_id"], shard)
             and (lec.get("date") == date if date else not _has_summary(db, lec))
         ]
         if not found:
@@ -95,8 +124,22 @@ def run_picks(
 def main(transcriber: ForkTranscriber) -> None:
     """Parse arguments and run (or list) the picks."""
     ap = argparse.ArgumentParser()
-    ap.add_argument("lectures", nargs="+", metavar="COURSE_ID[:YYYY-MM-DD]")
-    ap.add_argument("--out-dir", default=os.path.join("temp", "summaries"))
+    ap.add_argument(
+        "lectures",
+        nargs="*",
+        metavar="COURSE_ID[:YYYY-MM-DD]",
+        help="default: every course in COURSE_IDS",
+    )
+    ap.add_argument(
+        "--out-dir", default=config.repo_path(os.path.join("temp", "summaries"))
+    )
+    ap.add_argument(
+        "--shard",
+        type=parse_shard,
+        default=(0, 1),
+        metavar="I/N",
+        help="only lane I of N (e.g. 0/2 on CUDA and 1/2 on CPU)",
+    )
     ap.add_argument(
         "--no-summary",
         action="store_true",
@@ -104,11 +147,14 @@ def main(transcriber: ForkTranscriber) -> None:
     )
     ap.add_argument("--list", action="store_true", help="print the picks and exit")
     args = ap.parse_args()
+    specs = args.lectures or config.COURSE_IDS
+    if not specs:
+        ap.error("no lectures given and COURSE_IDS is empty (load .env first)")
     os.makedirs(args.out_dir, exist_ok=True)
 
     db, reporter = ForkDatabase(), Reporter()
     client = login()
-    picks = pick_lectures(client, db, args.lectures)
+    picks = pick_lectures(client, db, specs, args.shard)
     if args.list:
         for cid, title, lec in picks:
             print(f"{cid}:{lec['date']}  {title}  sub_id={lec['sub_id']}")

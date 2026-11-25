@@ -120,24 +120,34 @@ RECEIVER_EMAIL = os.environ.get("RECEIVER_EMAIL", "")
 SMTP_HOST = "smtp.qq.com"
 SMTP_PORT = 465
 
+# Relative paths below are anchored to the repo root, so running from another
+# folder still finds the same DB, models and VAD file.
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def repo_path(path: str) -> str:
+    """``path`` if absolute, else ``path`` under the repo root."""
+    return path if os.path.isabs(path) else os.path.join(REPO_ROOT, path)
+
+
 # Database & Storage
-DATA_DIR = os.environ.get("DATA_DIR", "data")
+DATA_DIR = repo_path(os.environ.get("DATA_DIR", "data"))
 VIDEO_DIR = os.path.join(DATA_DIR, "videos")
 AUDIO_DIR = os.path.join(DATA_DIR, "audio")  # ffmpeg-decoded f32le scratch buffers
-DB_PATH = os.environ.get("DB_PATH", os.path.join(DATA_DIR, "icourse.db"))
+DB_PATH = repo_path(os.environ.get("DB_PATH", os.path.join(DATA_DIR, "icourse.db")))
 
 # Sherpa-onnx ASR model directory.  Default: SenseVoice (zh+en+ja+ko+yue, int8).
 # ASR_MODEL_DIR is the new name; SENSEVOICE_MODEL_DIR is the legacy env var
 # kept as a fallback so existing CI cache keys keep working.
-ASR_MODEL_DIR = os.environ.get(
+ASR_MODEL_DIR = repo_path(os.environ.get(
     "ASR_MODEL_DIR",
     os.environ.get(
         "SENSEVOICE_MODEL_DIR",
         "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
     ),
-)
+))
 SENSEVOICE_MODEL_DIR = ASR_MODEL_DIR  # alias for any straggler imports
-SILERO_VAD_PATH = os.environ.get("SILERO_VAD_PATH", "silero_vad.onnx")
+SILERO_VAD_PATH = repo_path(os.environ.get("SILERO_VAD_PATH", "silero_vad.onnx"))
 
 # ASR backend selector — Transcriber dispatches on this.  When changing,
 # ASR_MODEL_DIR must point at a matching sherpa-onnx model bundle:

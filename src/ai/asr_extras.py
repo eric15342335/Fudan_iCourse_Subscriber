@@ -70,6 +70,13 @@ class ForkTranscriber(Transcriber):
         """Provider and thread count, for benchmark output."""
         return f"provider={self._provider} threads={self._num_threads}"
 
+    def _resolve_first(self, dir_: str, candidates: list[str]) -> str:
+        # int8 is slower than full precision on CUDA, so on GPU try the
+        # non-int8 files first; on CPU keep upstream's int8-first order.
+        if self._provider == "cuda":
+            candidates = sorted(candidates, key=lambda n: ".int8." in n)
+        return super()._resolve_first(dir_, candidates)
+
     def _init(self):
         if self._recognizer is not None:
             return

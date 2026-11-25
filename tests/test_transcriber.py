@@ -22,3 +22,14 @@ def test_provider_defaults_to_config_and_can_be_overridden(monkeypatch):
 def test_unknown_backend_is_rejected():
     with pytest.raises(ValueError, match="Unknown ASR_BACKEND"):
         ForkTranscriber(backend="nope").load()
+
+
+@pytest.mark.parametrize(
+    ("provider", "expected"), [("cpu", "model.int8.onnx"), ("cuda", "model.onnx")]
+)
+def test_model_precision_follows_provider(tmp_path, provider, expected):
+    for name in ("model.int8.onnx", "model.onnx"):
+        (tmp_path / name).write_bytes(b"")
+    tr = ForkTranscriber(provider=provider)
+    found = tr._resolve_first(str(tmp_path), ["model.int8.onnx", "model.onnx"])
+    assert found.endswith(expected)
