@@ -6,8 +6,10 @@ Handles:
 - Full 7-step IDP authentication flow against id.fudan.edu.cn
 """
 
+import contextlib
 import html as html_mod
 import hmac
+import os
 import re
 import time
 from binascii import Error as Base32Error, hexlify, unhexlify
@@ -19,7 +21,10 @@ from Crypto.PublicKey import RSA
 from Crypto.Cipher import PKCS1_v1_5
 import base64
 
-from src.runtime import config
+from src.runtime import config, terminal_qr
+
+QR_ATTEMPTS = 4  # QR codes shown before giving up: 4 x ~30 s, about 2 minutes
+QR_EXPIRED = "4005"  # authExecute code for a QR code that expired unscanned
 
 
 class SecondFactorError(RuntimeError):
@@ -329,7 +334,7 @@ class WebVPNSession:
             )
 
         if data.get("second"):
-            data = self._authenticate_totp(
+            data = self._second_factor(
                 data, student_id, lck, entity_id, request_type, via_vpn=True
             )
         login_token = data.get("loginToken", "")
@@ -558,7 +563,7 @@ class WebVPNSession:
 
         # loginToken is at top level, not nested under "data"
         if data.get("second"):
-            data = self._authenticate_totp(
+            data = self._second_factor(
                 data, student_id, lck, entity_id, request_type
             )
         login_token = data.get("loginToken", "")
@@ -567,6 +572,27 @@ class WebVPNSession:
 
         print("    loginToken: OK")
         return login_token
+
+    def _second_factor(
+        self,
+        challenge: dict,
+        student_id: str,
+        lck: str,
+        entity_id: str,
+        request_type: str,
+        *,
+        via_vpn: bool = False,
+    ) -> dict:
+        """Answer a password challenge with the factor chosen by UIS_SECOND_FACTOR."""
+        if config.SECOND_FACTOR == "totp":
+            return self._authenticate_totp(
+                challenge, student_id, lck, entity_id, request_type, via_vpn=via_vpn
+            )
+        if config.SECOND_FACTOR == "qr":
+            return self._authenticate_qr(
+                challenge, lck, entity_id, request_type, via_vpn=via_vpn
+            )
+        raise SecondFactorError("UIS_SECOND_FACTOR must be totp or qr")
 
     def _authenticate_totp(
         self,
@@ -627,6 +653,101 @@ class WebVPNSession:
             )
         print("[Login] TOTP OK")
         return data
+
+    def _authenticate_qr(
+        self,
+        challenge: dict,
+        lck: str,
+        entity_id: str,
+        request_type: str,
+        *,
+        via_vpn: bool = False,
+    ) -> dict:
+        """Continue a password challenge by scanning a QR code with the Fudan app.
+
+        authExecute holds each request open until the code is scanned (the reply
+        has a loginToken) or expires after about 30 s (code 4005), so each code
+        needs one request; an expired code is replaced with a new one.
+        """
+        if config.IN_GITHUB_ACTIONS:
+            raise SecondFactorError(
+                "UIS_SECOND_FACTOR=qr needs someone to scan; use TOTP in GitHub Actions"
+            )
+        if "qr" not in (challenge.get("moduleCodes") or []):
+            raise SecondFactorError(
+                "Unified authentication requires a second factor but does not offer QR"
+            )
+        if not challenge.get("requestNumber") or not challenge.get("authChainCode"):
+            raise SecondFactorError(
+                "QR challenge is missing its authentication context"
+            )
+        base = get_vpn_url(config.IDP_BASE) if via_vpn else config.IDP_BASE
+        origin = config.WEBVPN_BASE if via_vpn else config.IDP_BASE
+        headers = {
+            "Content-Type": "application/json",
+            "Referer": f"{base}/ac/",
+            "Origin": origin,
+        }
+        body = {
+            "authModuleCode": "qr",
+            "authChainCode": challenge["authChainCode"],
+            "entityId": entity_id,
+            "requestNumber": challenge["requestNumber"],
+            "requestType": request_type,
+            "lck": lck,
+        }
+        path = os.path.abspath(os.path.join(config.DATA_DIR, "uis_qr.jpg"))
+        print("[Login] QR second factor...")
+        try:
+            for _ in range(QR_ATTEMPTS):
+                # No lck here: with it the IDP marks the new code as expired at once.
+                made = self._qr_post(
+                    f"{base}/idp/authn/getAuthQr", {"entityId": entity_id}, headers
+                )
+                try:
+                    image = base64.b64decode(made["data"]["qrMsg"].split(",", 1)[1])
+                    body["authPara"] = {"qrToken": made["data"]["qrToken"]}
+                except (KeyError, IndexError, TypeError, ValueError):
+                    raise SecondFactorError(
+                        "getAuthQr gave an unexpected reply"
+                    ) from None
+                try:
+                    terminal_qr.show(image, path)
+                except OSError:
+                    raise SecondFactorError(
+                        f"Cannot save the QR code to {path}"
+                    ) from None
+
+                data = self._qr_post(f"{base}/idp/authn/authExecute", body, headers)
+                if not isinstance(data, dict):
+                    raise SecondFactorError(
+                        "QR authentication gave an unexpected reply"
+                    )
+                if str(data.get("code")) == QR_EXPIRED:
+                    print("[Login] QR code expired; showing a new one...")
+                    continue
+                if data.get("second") or not data.get("loginToken"):
+                    raise SecondFactorError(
+                        f"QR authentication failed (code={data.get('code')}, "
+                        f"{data.get('message')})"
+                    )
+                print("[Login] QR OK")
+                return data
+        finally:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(path)
+        raise SecondFactorError("QR code was not scanned in time")
+
+    def _qr_post(self, url: str, payload: dict, headers: dict):
+        """POST one QR login request; a network or JSON error stops the login."""
+        try:
+            resp = self.session.post(url, json=payload, headers=headers, timeout=60)
+            resp.raise_for_status()
+            return resp.json()
+        except (requests.RequestException, ValueError):
+            raise SecondFactorError(
+                "QR request failed; automatic login retries stopped"
+            ) from None
 
     def _get_cas_ticket(self, login_token: str) -> str:
         """Step 6: Exchange loginToken for a CAS ticket URL."""

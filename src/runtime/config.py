@@ -3,6 +3,9 @@ import os
 STUDENT_ID = os.environ.get("StuId", "")
 PASSWORD = os.environ.get("UISPsw", "")
 TOTP_SECRET = os.environ.get("UIS_TOTP_SECRET", "").strip()
+# Second factor: "totp" (default) or "qr" (scan with the Fudan app; local runs only)
+SECOND_FACTOR = os.environ.get("UIS_SECOND_FACTOR", "totp").strip().lower()
+IN_GITHUB_ACTIONS = os.environ.get("GITHUB_ACTIONS") == "true"
 
 WEBVPN_BASE = "https://webvpn.fudan.edu.cn"
 IDP_BASE = "https://id.fudan.edu.cn"
