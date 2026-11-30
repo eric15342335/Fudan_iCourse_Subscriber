@@ -20,7 +20,8 @@ python -m pytest tests   # includes a guard test for every upstream method the f
 | `src/ai/transcriber.py` | `provider=self._provider` kwargs (3), one attribute, `collapse_repeats` call |
 | `src/api/webvpn.py` | early return in `get_vpn_url`, `direct.install(self)` in `__init__` |
 | `src/api/icourse.py` | no cookies for the video host in direct mode (1 expression) |
-| `.gitignore`, `README.md`, `requirements-*.txt` | fork settings and docs |
+| `README.md` | banner at the top pointing to `LOCAL.md` |
+| `.gitignore`, `requirements-*.txt` | fork settings |
 
 `src/runtime/config.py`, `src/data/*` and `src/pipeline/lecture_runner.py` are identical to upstream.
 
@@ -33,6 +34,6 @@ python -m pytest tests   # includes a guard test for every upstream method the f
 - `src/data/fork_db.py`: `ForkDatabase` (segments table, pending-summary queue)
 - `src/pipeline/staged_runner.py`: `StagedLectureRunner` (stage 1 only, `summarize_stored`, no-OCR note)
 - `scripts/{run_lectures,lecture_batch,summarize_pending,summarize_local,export_slides,bench_asr,md_to_pdf}.py`,
-  `requirements-{cuda,pdf}.txt`, `tests/`, this file
+  `requirements-{cuda,pdf}.txt`, `tests/`, this file, `LOCAL.md` (user guide, Chinese)
 
 Upstream's own `main.py` still uses the plain classes, so the fork features apply to the fork scripts only.

@@ -1,5 +1,8 @@
 # iCourse Subscriber V2
 
+> [!NOTE]
+> 这个 fork 改成了在自己电脑上运行：支持扫码登录、本机或显卡语音识别，可以用 Claude 订阅写总结，结果输出成 Markdown 和 PDF。用法看 [LOCAL.md](LOCAL.md)，下面是原项目的说明。
+
 自动监控复旦大学 iCourse 智慧教学平台的课程更新，对新课次的录播视频进行**语音转文字 + PPT OCR + AI 摘要**，并通过邮件推送到你的邮箱。
 
 部署在 GitHub Actions 上，每天定时运行，**零成本、免服务器、全自动**。
@@ -235,19 +238,3 @@ Schema 迁移：新增列时，旧的 shard 与新的 schema 之间存在列数�
 - **排队论**：DynamicSemaphore 的可调整并发池，系统过载时减少服务窗口，负载下降后恢复。不影响正在服务的 worker，只影响等待队列。
 - **CRDT 思想**：merge_db.py 的 field-level COALESCE，最终一致的并发合并策略。
 - **内容寻址存储**：前端以 git blob SHA 为 shard 缓存键，相同内容产生相同 SHA 的特性直接复用。
-
-## 本地运行（无需 GitHub Actions）
-
-- **更强的本地 ASR**：下载 `sherpa-onnx-fire-red-asr2-zh_en-int8-2026-02-26` 与 `silero_vad.onnx`
-  （[asr-models](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models)），设置
-  `ASR_BACKEND=firered-aed`、`ASR_MODEL_DIR=<模型目录>`、`SILERO_VAD_PATH=<vad 路径>`。
-- **GPU (CUDA) 转写**：另建一个环境 `uv pip install -r requirements-cuda.txt`，设置 `ASR_PROVIDER=cuda`，
-  并改用**全精度**模型（int8 在 CUDA 上不加速）。RTX 5060 实测约 9× 实时（int8 CPU 约 3×），
-  可用 `scripts/bench_asr.py data/audio/<sub_id>.raw --provider cuda` 自行测速。
-  多车道并行：`bash scripts/run_lanes.sh --no-summary`（`CUDA_LANES`/`CPU_LANES` 可在 `.env` 覆盖）。
-- **总结推理强度**：`SUMMARY_EFFORT`（默认 `high`，可选 low/medium/high/xhigh/max）。
-- **用 Claude 订阅做总结**：`pip install -r requirements-claude.txt`，先 `claude login`，
-  再设置 `USE_CLAUDE_SUBSCRIPTION=1`（仅限个人使用；会忽略 `ANTHROPIC_API_KEY`）。
-- **总结转 PDF**：`pip install -r requirements-pdf.txt`，再 `python -m scripts.md_to_pdf <文件或文件夹> --out-dir temp/pdf`（用本机 Chrome/Edge 排版，字体、代码高亮、公式需联网）。
-- **两阶段（先转写、后总结）**：额度不够时，`python -m scripts.run_lectures --no-summary <课程ID或课程ID:日期>` 只做转写+OCR，转写与时间轴存入数据库（`lectures.transcript` / `transcript_segments`）；额度恢复后 `python -m scripts.summarize_pending` 补做总结（`--status` 查看队列，连续两次失败（多半是额度用完）即停止，其余保持排队）。不带日期的课程ID表示该课全部尚无总结的回放。
-- **处理本地录像**：`python -m scripts.summarize_local "<视频>" --title <课程名>`，结果写入 `temp/summaries/`。
