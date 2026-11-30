@@ -24,7 +24,7 @@ import base64
 
 from src.runtime import config, terminal_qr
 
-QR_EXPIRED = "4005"  # authExecute code: the QR code expired before it was scanned
+QR_EXPIRED = "4005"  # authExecute code: QR code expired before scanning
 
 
 class SecondFactorError(RuntimeError):
@@ -583,7 +583,7 @@ class WebVPNSession:
         *,
         via_vpn: bool = False,
     ) -> dict:
-        """Answer a password challenge with the factor chosen by UIS_SECOND_FACTOR."""
+        """Complete a password challenge with the factor set in UIS_SECOND_FACTOR."""
         if config.SECOND_FACTOR == "totp":
             return self._authenticate_totp(
                 challenge, student_id, lck, entity_id, request_type, via_vpn=via_vpn
@@ -595,7 +595,8 @@ class WebVPNSession:
             )
         if config.IN_GITHUB_ACTIONS:
             raise SecondFactorError(
-                "UIS_SECOND_FACTOR=qr needs someone to scan; use TOTP in GitHub Actions"
+                "UIS_SECOND_FACTOR=qr requires a manual scan; "
+                "use TOTP in GitHub Actions"
             )
         return self._authenticate_qr(
             challenge, lck, entity_id, request_type, via_vpn=via_vpn
@@ -699,7 +700,8 @@ class WebVPNSession:
             for _ in range(config.QR_ATTEMPTS):
                 image, qr_token = self._new_qr(base, entity_id, headers)
                 self._show_qr(image)
-                # authExecute answers only once the code is scanned or has expired.
+                # The server holds authExecute open until the code is scanned
+                # or expires.
                 data = self._qr_post(
                     f"{base}/idp/authn/authExecute",
                     {**body, "authPara": {"qrToken": qr_token}},
@@ -721,8 +723,8 @@ class WebVPNSession:
         raise SecondFactorError("QR code was not scanned in time")
 
     def _new_qr(self, base: str, entity_id: str, headers: dict) -> tuple[bytes, str]:
-        """Ask the IDP for a new QR code; return its JPEG image and its token."""
-        # No lck here: with it the IDP marks the new code as expired at once.
+        """Fetch a new QR code from the IDP and return its JPEG image and token."""
+        # Omit lck here; with it, the IDP marks the new code expired immediately.
         reply = self._qr_post(
             f"{base}/idp/authn/getAuthQr", {"entityId": entity_id}, headers
         )
@@ -730,7 +732,9 @@ class WebVPNSession:
             qr = reply["data"]
             return base64.b64decode(qr["qrMsg"].split(",", 1)[1]), qr["qrToken"]
         except (KeyError, IndexError, TypeError, ValueError):
-            raise SecondFactorError("getAuthQr gave an unexpected reply") from None
+            raise SecondFactorError(
+                "getAuthQr returned an unexpected response"
+            ) from None
 
     def _show_qr(self, image: bytes) -> None:
         """Save the QR image to QR_IMAGE_PATH and print it in the terminal."""
@@ -740,12 +744,12 @@ class WebVPNSession:
             with open(path, "wb") as f:
                 f.write(image)
         except OSError:
-            raise SecondFactorError(f"Cannot save the QR code to {path}") from None
+            raise SecondFactorError(f"Failed to save the QR code to {path}") from None
         try:
             print(terminal_qr.qr_text(image))
             where = f"above (also saved to {path})"
-        # OSError: Pillow cannot read the image.  ValueError: no QR code found, or
-        # UnicodeEncodeError from a console that cannot print block characters.
+        # OSError: Pillow cannot read the image. ValueError: no QR code found, or
+        # UnicodeEncodeError when the console cannot print block characters.
         except (OSError, ValueError):
             where = f"saved to {path}"
         print(
@@ -755,9 +759,9 @@ class WebVPNSession:
         )
 
     def _qr_post(self, url: str, payload: dict, headers: dict) -> dict:
-        """POST one QR login request and return its JSON object reply.
+        """POST a QR login request and return the JSON object response.
 
-        Any network, HTTP or JSON error stops the login.
+        Any network, HTTP, or JSON error aborts the login.
         """
         try:
             resp = self.session.post(url, json=payload, headers=headers, timeout=60)
@@ -768,7 +772,7 @@ class WebVPNSession:
                 "QR request failed; automatic login retries stopped"
             ) from None
         if not isinstance(data, dict):
-            raise SecondFactorError("QR request gave an unexpected reply")
+            raise SecondFactorError("QR request returned an unexpected response")
         return data
 
     def _get_cas_ticket(self, login_token: str) -> str:

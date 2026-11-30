@@ -1,26 +1,26 @@
-"""Draw a QR code image as text so it can be scanned from a terminal.
+"""Render a QR code image as text so it can be scanned from a terminal.
 
-The UIS login sends its QR code only as an image, so this reads the module grid
-back out of the image (no QR encoder needed) and prints two rows of modules per
-text line with half-block characters.  Light modules are drawn as filled blocks,
-so the code reads correctly on a dark terminal background.
+The UIS login only sends the QR code as an image, so this module reads the module
+grid directly from the image (no QR encoder needed) and prints two rows per line
+with half-block characters. Light modules are drawn as filled blocks, so it works
+only on a dark terminal background.
 """
 
 import io
 
 from PIL import Image
 
-DARK_BELOW = 128  # grey level under which a pixel counts as dark
-FINDER_MODULES = 7  # the corner finder squares are 7 modules wide
-MIN_MODULES = 21  # the smallest QR code is 21 modules wide
+DARK_BELOW = 128  # grey level below which a pixel counts as dark
+FINDER_MODULES = 7  # corner finder squares are 7 modules wide
+MIN_MODULES = 21  # smallest QR code is 21 modules wide
 MODULES_STEP = 4  # each larger QR code is 4 modules wider
-QUIET_ZONE = 4  # blank modules around the code, as the QR spec asks
+QUIET_ZONE = 4  # blank modules around the code per the QR spec
 
 # (upper module dark, lower module dark) -> character
 _BLOCKS = {
-    (False, False): "█",  # full block: both light
-    (False, True): "▀",  # upper half block: upper light
-    (True, False): "▄",  # lower half block: lower light
+    (False, False): "\u2588",  # full block: both light
+    (False, True): "\u2580",  # upper half block: upper light
+    (True, False): "\u2584",  # lower half block: lower light
     (True, True): " ",  # both dark
 }
 
@@ -31,7 +31,7 @@ def qr_text(image: bytes) -> str:
 
 
 def _read_modules(image: bytes) -> list[list[bool]]:
-    """Read the QR code's modules (True = dark) from the image's pixels."""
+    """Read the QR code modules (True = dark) from the image pixels."""
     img = Image.open(io.BytesIO(image)).convert("L")
     width, height = img.size
     pixels = img.tobytes()  # one byte per pixel in greyscale ("L") mode
@@ -41,7 +41,7 @@ def _read_modules(image: bytes) -> list[list[bool]]:
     ]
     rows = [y for y in range(height) if any(dark[y])]
     if not rows:
-        raise ValueError("no QR code in the image")
+        raise ValueError("No QR code in the image")
     cols = [x for x in range(width) if any(row[x] for row in dark)]
     top, left = rows[0], cols[0]
     span = cols[-1] - left + 1
@@ -57,24 +57,24 @@ def _read_modules(image: bytes) -> list[list[bool]]:
 
 
 def _module_count(top_row: list[bool]) -> int:
-    """Count the modules across the code, sized from the top-left finder square."""
+    """Count the modules across the QR code using the top-left finder square."""
     finder = next((i for i, is_dark in enumerate(top_row) if not is_dark), 0)
     if not finder:
-        raise ValueError("no finder square in the top-left corner")
+        raise ValueError("No finder square in the top-left corner")
     n = round(len(top_row) * FINDER_MODULES / finder)
-    # Snap to a real QR size, so one blurred pixel cannot shift the grid.
+    # Snap to a valid QR size so one blurred pixel cannot shift the grid.
     n = MIN_MODULES + MODULES_STEP * round((n - MIN_MODULES) / MODULES_STEP)
     if n < MIN_MODULES:
-        raise ValueError("the image is too small or blurred to read")
+        raise ValueError("Image is too small or blurred to read")
     return n
 
 
 def _render(modules: list[list[bool]]) -> str:
-    """Draw the modules two rows per line, inside a quiet zone."""
+    """Draw the modules two rows per line inside a quiet zone."""
     size = len(modules) + 2 * QUIET_ZONE
     margin = [False] * QUIET_ZONE
     blank = [False] * size
-    # One extra blank row at the bottom, so an odd row count still pairs up.
+    # Add one extra blank row at the bottom so an odd row count still pairs up.
     grid = (
         [blank] * QUIET_ZONE
         + [margin + row + margin for row in modules]
