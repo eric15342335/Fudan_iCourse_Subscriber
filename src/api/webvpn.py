@@ -4,6 +4,7 @@ WebVPN URL encoding and authentication for Fudan University.
 Handles:
 - AES-128-CFB URL encoding/decoding for WebVPN proxy URLs
 - Full 7-step IDP authentication flow against id.fudan.edu.cn
+- Second factor: a TOTP code, or a QR scan for local runs (UIS_SECOND_FACTOR)
 """
 
 import contextlib
@@ -23,8 +24,7 @@ import base64
 
 from src.runtime import config, terminal_qr
 
-QR_ATTEMPTS = 4  # QR codes shown before giving up: 4 x ~30 s, about 2 minutes
-QR_EXPIRED = "4005"  # authExecute code for a QR code that expired unscanned
+QR_EXPIRED = "4005"  # authExecute code: the QR code expired before it was scanned
 
 
 class SecondFactorError(RuntimeError):
@@ -588,11 +588,18 @@ class WebVPNSession:
             return self._authenticate_totp(
                 challenge, student_id, lck, entity_id, request_type, via_vpn=via_vpn
             )
-        if config.SECOND_FACTOR == "qr":
-            return self._authenticate_qr(
-                challenge, lck, entity_id, request_type, via_vpn=via_vpn
+        if config.SECOND_FACTOR != "qr":
+            raise SecondFactorError(
+                f"Unknown UIS_SECOND_FACTOR={config.SECOND_FACTOR!r}; "
+                "expected totp or qr"
             )
-        raise SecondFactorError("UIS_SECOND_FACTOR must be totp or qr")
+        if config.IN_GITHUB_ACTIONS:
+            raise SecondFactorError(
+                "UIS_SECOND_FACTOR=qr needs someone to scan; use TOTP in GitHub Actions"
+            )
+        return self._authenticate_qr(
+            challenge, lck, entity_id, request_type, via_vpn=via_vpn
+        )
 
     def _authenticate_totp(
         self,
@@ -663,16 +670,7 @@ class WebVPNSession:
         *,
         via_vpn: bool = False,
     ) -> dict:
-        """Continue a password challenge by scanning a QR code with the Fudan app.
-
-        authExecute holds each request open until the code is scanned (the reply
-        has a loginToken) or expires after about 30 s (code 4005), so each code
-        needs one request; an expired code is replaced with a new one.
-        """
-        if config.IN_GITHUB_ACTIONS:
-            raise SecondFactorError(
-                "UIS_SECOND_FACTOR=qr needs someone to scan; use TOTP in GitHub Actions"
-            )
+        """Continue a password challenge by scanning a QR code with the Fudan app."""
         if "qr" not in (challenge.get("moduleCodes") or []):
             raise SecondFactorError(
                 "Unified authentication requires a second factor but does not offer QR"
@@ -696,33 +694,17 @@ class WebVPNSession:
             "requestType": request_type,
             "lck": lck,
         }
-        path = os.path.abspath(os.path.join(config.DATA_DIR, "uis_qr.jpg"))
         print("[Login] QR second factor...")
         try:
-            for _ in range(QR_ATTEMPTS):
-                # No lck here: with it the IDP marks the new code as expired at once.
-                made = self._qr_post(
-                    f"{base}/idp/authn/getAuthQr", {"entityId": entity_id}, headers
+            for _ in range(config.QR_ATTEMPTS):
+                image, qr_token = self._new_qr(base, entity_id, headers)
+                self._show_qr(image)
+                # authExecute answers only once the code is scanned or has expired.
+                data = self._qr_post(
+                    f"{base}/idp/authn/authExecute",
+                    {**body, "authPara": {"qrToken": qr_token}},
+                    headers,
                 )
-                try:
-                    image = base64.b64decode(made["data"]["qrMsg"].split(",", 1)[1])
-                    body["authPara"] = {"qrToken": made["data"]["qrToken"]}
-                except (KeyError, IndexError, TypeError, ValueError):
-                    raise SecondFactorError(
-                        "getAuthQr gave an unexpected reply"
-                    ) from None
-                try:
-                    terminal_qr.show(image, path)
-                except OSError:
-                    raise SecondFactorError(
-                        f"Cannot save the QR code to {path}"
-                    ) from None
-
-                data = self._qr_post(f"{base}/idp/authn/authExecute", body, headers)
-                if not isinstance(data, dict):
-                    raise SecondFactorError(
-                        "QR authentication gave an unexpected reply"
-                    )
                 if str(data.get("code")) == QR_EXPIRED:
                     print("[Login] QR code expired; showing a new one...")
                     continue
@@ -735,19 +717,59 @@ class WebVPNSession:
                 return data
         finally:
             with contextlib.suppress(FileNotFoundError):
-                os.remove(path)
+                os.remove(config.QR_IMAGE_PATH)
         raise SecondFactorError("QR code was not scanned in time")
 
-    def _qr_post(self, url: str, payload: dict, headers: dict):
-        """POST one QR login request; a network or JSON error stops the login."""
+    def _new_qr(self, base: str, entity_id: str, headers: dict) -> tuple[bytes, str]:
+        """Ask the IDP for a new QR code; return its JPEG image and its token."""
+        # No lck here: with it the IDP marks the new code as expired at once.
+        reply = self._qr_post(
+            f"{base}/idp/authn/getAuthQr", {"entityId": entity_id}, headers
+        )
+        try:
+            qr = reply["data"]
+            return base64.b64decode(qr["qrMsg"].split(",", 1)[1]), qr["qrToken"]
+        except (KeyError, IndexError, TypeError, ValueError):
+            raise SecondFactorError("getAuthQr gave an unexpected reply") from None
+
+    def _show_qr(self, image: bytes) -> None:
+        """Save the QR image to QR_IMAGE_PATH and print it in the terminal."""
+        path = os.path.abspath(config.QR_IMAGE_PATH)
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(image)
+        except OSError:
+            raise SecondFactorError(f"Cannot save the QR code to {path}") from None
+        try:
+            print(terminal_qr.qr_text(image))
+            where = f"above (also saved to {path})"
+        # OSError: Pillow cannot read the image.  ValueError: no QR code found, or
+        # UnicodeEncodeError from a console that cannot print block characters.
+        except (OSError, ValueError):
+            where = f"saved to {path}"
+        print(
+            f"[Login] Scan the QR code {where} with the Fudan app "
+            f"within about 30 s ({time.strftime('%H:%M:%S')})...",
+            flush=True,
+        )
+
+    def _qr_post(self, url: str, payload: dict, headers: dict) -> dict:
+        """POST one QR login request and return its JSON object reply.
+
+        Any network, HTTP or JSON error stops the login.
+        """
         try:
             resp = self.session.post(url, json=payload, headers=headers, timeout=60)
             resp.raise_for_status()
-            return resp.json()
+            data = resp.json()
         except (requests.RequestException, ValueError):
             raise SecondFactorError(
                 "QR request failed; automatic login retries stopped"
             ) from None
+        if not isinstance(data, dict):
+            raise SecondFactorError("QR request gave an unexpected reply")
+        return data
 
     def _get_cas_ticket(self, login_token: str) -> str:
         """Step 6: Exchange loginToken for a CAS ticket URL."""
